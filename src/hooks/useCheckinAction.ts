@@ -17,13 +17,13 @@ export function useCheckinAction() {
       if (!client || !isReady) {
         throw new Error("Client not initialized");
       }
-      const hash = await client.writeContract({
-        address: CONTRACT as `0x${string}`,
-        functionName: "checkin_sentence",
-        args: [content],
-        value: BigInt(0),
-      });
-      return hash;
+      
+      // Use checkInWithContent which includes non-deterministic evaluation
+      const { checkInWithContent } = await import("../lib/genlayer");
+      const result = await checkInWithContent(content);
+      
+      // Return hash for compatibility
+      return typeof result === 'string' ? result : result.hash;
     },
     onSuccess: (hash) => {
       qc.invalidateQueries({ queryKey: ["myStats", address, CONTRACT] });

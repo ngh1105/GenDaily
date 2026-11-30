@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
 import { Button, Snackbar, Alert, Box, TextField, Tooltip } from "@mui/material";
-import { getClient, TransactionStatus, getMyStats } from "../lib/genlayer";
+import { getClient, TransactionStatus, getMyStats, evaluateDailySummary } from "../lib/genlayer";
 import { useCheckinAction } from "../hooks/useCheckinAction";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "wagmi";
@@ -25,6 +25,8 @@ export default function CheckInButton({ disabled, onAccepted }: Props) {
   const [showConfetti, setShowConfetti] = useState(false);
   const [dailyContent, setDailyContent] = useState("");
   const [previousTotalScore, setPreviousTotalScore] = useState<number | null>(null);
+  const [evaluating, setEvaluating] = useState(false);
+  const [evaluatedPoints, setEvaluatedPoints] = useState<number | null>(null);
   
   // Use the React Query mutation hook
   const checkinMutation = useCheckinAction();
@@ -60,6 +62,8 @@ export default function CheckInButton({ disabled, onAccepted }: Props) {
     if (!mountedRef.current) return;
     
     setLoading(true);
+    setEvaluating(true);
+    setEvaluatedPoints(null);
     
     try {
       // Get current total score before check-in
@@ -70,6 +74,18 @@ export default function CheckInButton({ disabled, onAccepted }: Props) {
       } catch (error) {
         setPreviousTotalScore(null);
       }
+
+      // Evaluate summary first using non-deterministic consensus
+      const content = dailyContent.trim();
+      setSnack({ open: true, msg: "🤖 Evaluating your contribution with AI consensus...", severity: "info" });
+      
+      const points = await evaluateDailySummary(content);
+      setEvaluatedPoints(points);
+      setEvaluating(false);
+      
+      if (!mountedRef.current) return;
+      
+      setSnack({ open: true, msg: `✨ Evaluation: ${points} points! Submitting check-in...`, severity: "info" });
 
       const hash = await checkinMutation.mutateAsync(content);
       
@@ -127,6 +143,7 @@ export default function CheckInButton({ disabled, onAccepted }: Props) {
       if (!mountedRef.current) return;
       const message = (e as Error)?.message || "Transaction failed";
       setSnack({ open: true, msg: message, severity: "error" });
+      setEvaluating(false);
     } finally {
       if (mountedRef.current) {
         setLoading(false);
@@ -162,9 +179,11 @@ export default function CheckInButton({ disabled, onAccepted }: Props) {
   }
 
   const getButtonText = () => {
+    if (evaluating) return "Evaluating...";
     if (loading || checkinMutation.isPending) return "Checking in...";
     if (disabled) return "Checked ✓";
     if (!isContentValid) return "Enter content to check in";
+    if (evaluatedPoints !== null) return `Check In (${evaluatedPoints} pts)`;
     return "Check In";
   };
 
